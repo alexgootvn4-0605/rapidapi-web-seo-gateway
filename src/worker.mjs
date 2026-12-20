@@ -251,29 +251,50 @@ async function handleSslSubdomains(url, fetchFn) {
       clearTimeout(timer);
     }
   } catch {
-    source = 'certspotter';
+    source = 'hackertarget';
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const r = await fetchFn(
-          `https://api.certspotter.com/v1/issuances?domain=${encodeURIComponent(domain)}&include_subdomains=true&expand=dns_names&expand=issuer`,
-          { headers: { 'user-agent': 'DevIntelWebSeoGateway/1.0' }, signal: ctrl.signal }
-        );
+        const r = await fetchFn(`https://api.hackertarget.com/hostsearch/?q=${encodeURIComponent(domain)}`, {
+          headers: { 'user-agent': 'Mozilla/5.0 (compatible; DevIntelWebSeoGateway/1.0)' },
+          signal: ctrl.signal,
+        });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const rows = await r.json();
-        for (const row of Array.isArray(rows) ? rows : []) {
-          if (row.issuer?.friendly_name || row.issuer?.name) issuerSet.add(String(row.issuer.friendly_name || row.issuer.name));
-          for (const dnsName of row.dns_names || []) {
-            const clean = String(dnsName).trim().toLowerCase().replace(/^\*\./, '');
-            if (clean && (clean === domain || clean.endsWith(`.${domain}`))) subSet.add(clean);
-          }
+        const text = await r.text();
+        if (/error|api count exceeded/i.test(text)) throw new Error(text.slice(0, 80));
+        for (const line of text.split('\n')) {
+          const host = line.split(',')[0]?.trim().toLowerCase();
+          if (host && (host === domain || host.endsWith(`.${domain}`))) subSet.add(host);
         }
       } finally {
         clearTimeout(timer);
       }
     } catch {
-      return jsonResponse({ error: 'Certificate transparency upstream temporarily unavailable', domain }, 502);
+      source = 'certspotter';
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10000);
+        try {
+          const r = await fetchFn(
+            `https://api.certspotter.com/v1/issuances?domain=${encodeURIComponent(domain)}&include_subdomains=true&expand=dns_names&expand=issuer`,
+            { headers: { 'user-agent': 'Mozilla/5.0 (compatible; DevIntelWebSeoGateway/1.0)' }, signal: ctrl.signal }
+          );
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const rows = await r.json();
+          for (const row of Array.isArray(rows) ? rows : []) {
+            if (row.issuer?.friendly_name || row.issuer?.name) issuerSet.add(String(row.issuer.friendly_name || row.issuer.name));
+            for (const dnsName of row.dns_names || []) {
+              const clean = String(dnsName).trim().toLowerCase().replace(/^\*\./, '');
+              if (clean && (clean === domain || clean.endsWith(`.${domain}`))) subSet.add(clean);
+            }
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        return jsonResponse({ error: 'Certificate transparency upstream temporarily unavailable', domain }, 502);
+      }
     }
   }
 
@@ -464,25 +485,25 @@ async function handleIpAsnIntel(url, fetchFn) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const r = await fetchFn(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, {
-        headers: { accept: 'application/rdap+json, application/json', 'user-agent': 'DevIntelWebSeoGateway/1.0' },
+      const r = await fetchFn(`https://ipinfo.io/${encodeURIComponent(ip)}/json`, {
+        headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; DevIntelWebSeoGateway/1.0)' },
         signal: ctrl.signal,
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = await r.json();
-      const orgEntity = (j.entities || []).find((e) => Array.isArray(e.roles) && e.roles.includes('registrant')) || (j.entities || [])[0];
-      const orgName = orgEntity?.vcardArray?.[1]?.find((v) => v[0] === 'fn')?.[3] || j.name || null;
+      const orgStr = String(j.org || '');
+      const asnMatch = orgStr.match(/^(AS\d+)\s*(.*)$/);
       return jsonResponse({
-        ip,
-        source: 'rdap.arin.net',
-        handle: j.handle || null,
-        name: j.name || null,
-        organization: orgName,
+        ip: j.ip || ip,
+        source: 'ipinfo.io',
+        asn: asnMatch ? asnMatch[1] : null,
+        organization: asnMatch ? asnMatch[2] : (orgStr || null),
+        hostname: j.hostname || null,
+        city: j.city || null,
+        region: j.region || null,
         country: j.country || null,
-        cidr: j.cidr0_cidrs || null,
-        startAddress: j.startAddress || null,
-        endAddress: j.endAddress || null,
-        ipVersion: j.ipVersion || null,
+        loc: j.loc || null,
+        timezone: j.timezone || null,
       });
     } finally {
       clearTimeout(timer);
@@ -492,21 +513,25 @@ async function handleIpAsnIntel(url, fetchFn) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const r = await fetchFn(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-          headers: { 'user-agent': 'DevIntelWebSeoGateway/1.0' },
+        const r = await fetchFn(`https://rdap.org/ip/${encodeURIComponent(ip)}`, {
+          headers: { accept: 'application/rdap+json, application/json', 'user-agent': 'Mozilla/5.0 (compatible; DevIntelWebSeoGateway/1.0)' },
           signal: ctrl.signal,
         });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
+        const orgEntity = (j.entities || []).find((e) => Array.isArray(e.roles) && e.roles.includes('registrant')) || (j.entities || [])[0];
+        const orgName = orgEntity?.vcardArray?.[1]?.find((v) => v[0] === 'fn')?.[3] || j.name || null;
         return jsonResponse({
           ip,
-          source: 'ipwho.is',
-          handle: j.connection?.asn ? `AS${j.connection.asn}` : null,
-          name: j.connection?.isp || null,
-          organization: j.connection?.org || null,
-          country: j.country_code || null,
-          city: j.city || null,
-          region: j.region || null,
+          source: 'rdap.org',
+          handle: j.handle || null,
+          name: j.name || null,
+          organization: orgName,
+          country: j.country || null,
+          cidr: j.cidr0_cidrs || null,
+          startAddress: j.startAddress || null,
+          endAddress: j.endAddress || null,
+          ipVersion: j.ipVersion || null,
         });
       } finally {
         clearTimeout(timer);
