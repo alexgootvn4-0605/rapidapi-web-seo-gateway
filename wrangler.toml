@@ -1,0 +1,8 @@
+name = "dev-intel-web-seo-gateway"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+PUBLIC_DEMO_MODE = "false"
+# Set secrets via: npx wrangler secret put ZYLA_SECRET
+# Optional: npx wrangler secret put RAPIDAPI_PROXY_SECRET

@@ -1,0 +1,13 @@
+{
+  "name": "rapidapi-web-seo-gateway",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Cloudflare Workers REST API gateway for DNS/WHOIS audits, SSL Certificate Transparency subdomains, Meta/SEO extraction, Tech Stack detection, and IP/ASN intel.",
+  "main": "src/worker.mjs",
+  "scripts": {
+    "test": "node --test test/worker.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
